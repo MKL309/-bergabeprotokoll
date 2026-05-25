@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Übergabeprotokoll</title>
+
+  <!-- Bibliotheken -->
+  <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+  <style>
+    :root{--bg:#f7f7f7;--card:#fff;--muted:#666}
+    body{font-family:Arial,Helvetica,sans-serif;margin:16px;background:var(--bg);color:#222}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+    main{display:flex;gap:20px;margin-top:16px;flex-wrap:wrap}
+    .card{background:var(--card);padding:16px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.06)}
+    #left{flex:1;min-width:320px;max-width:980px}
+    #right{width:360px;height:760px;overflow:auto}
+    label{display:block;margin:8px 0}
+    input,select,textarea,button{padding:8px;margin-top:6px;width:100%;box-sizing:border-box}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .small{width:auto;display:inline-block;padding:6px 10px}
+    .roomForm{border:1px dashed #ddd;padding:10px;margin:8px 0;border-radius:6px;background:#fff}
+    .entry{border:1px solid #eee;padding:10px;margin:8px 0;border-radius:6px;background:#fafafa}
+    .thumb{max-width:450px;object-fit:cover;border:1px solid #ddd;display:block;margin-top:8px}
+    .thumbRow{display:flex;gap:12px;flex-wrap:wrap}
+    .muted{color:var(--muted);font-size:0.9em}
+    .flex-row{display:flex;gap:8px;align-items:center}
+    .right{margin-left:auto}
+    pre#statusLog{white-space:pre-wrap;font-size:0.9em}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Übergabeprotokoll</h1>
+    <div class="muted">iPhone‑optimiert • Kamera‑Capture • PDF ohne abgeschnittene Bilder</div>
+  </header>
+
+  <main>
+    <section id="left" class="card">
+      <h2>Allgemeine Daten</h2>
+
+      <!-- Zählerstände -->
+      <h3>Zählerstände</h3>
+
+      <label>Gas (m³)
+        <input id="meterGas" type="number" placeholder="Gaszählerstand">
+      </label>
+
+      <label>Strom (kWh)
+        <input id="meterStrom" type="number" placeholder="Stromzählerstand">
+      </label>
+
+      <label>Wasser (m³)
+        <input id="meterWasser" type="number" placeholder="Wasserzählerstand">
+      </label>
+
+      <hr>
+
+      <!-- Schlüsselverzeichnis -->
+      <h3>Schlüsselverzeichnis</h3>
+
+      <div id="keyList"></div>
+
+      <button id="addKeyBtn" class="small" type="button">Schlüssel hinzufügen</button>
+
+      <hr>
+
+      <!-- Räume -->
+      <h2>Räume / Einträge</h2>
+
+      <div class="actions" style="margin-bottom:12px">
+        <button id="addRoomBtn" class="small" type="button">Raum hinzufügen</button>
+        <button id="clearAllBtn" class="small" type="button">Alle Einträge löschen</button>
+      </div>
+
+      <div id="roomFormsContainer"></div>
+
+      <h3>Gespeicherte Einträge</h3>
+      <div id="entriesContainer"></div>
+
+      <h3>Unterschrift</h3>
+      <canvas id="sigCanvas" width="760" height="140" style="border:1px solid #ddd"></canvas>
+      <button id="clearSigBtn" class="small" type="button">Signatur löschen</button>
+
+      <div class="actions" style="margin-top:12px">
+        <button id="downloadPdfBtn" type="button">PDF erzeugen</button>
+        <button id="downloadJsonBtn" type="button">JSON erzeugen</button>
+      </div>
+    </section>
+
+    <aside id="right" class="card">
+      <h2>Status</h2>
+      <pre id="statusLog"></pre>
+    </aside>
+  </main>
+
+<script>
+(function(){
+
+  const ROOM_OPTIONS = ["Küche","Bad/WC","HWR","Boden/Speicher","Wohnzimmer","Schlafzimmer","Büro"];
+  const entries = [];
+  const keys = [];
+
+  const logEl = document.getElementById('statusLog');
+  function log(msg){
+    logEl.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function escapeHtml(s){
+    return String(s||'').replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[c]));
+  }
+
+  function downloadBlob(blob, filename){
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }
+
+  function dataURLToBlob(dataurl){
+    const arr = dataurl.split(','), mime = arr[0].match(/:(.*?);/)[1];
+    const bstr = atob(arr[1]); let n=bstr.length; const u8 = new Uint8Array(n);
+    while(n--) u8[n] = bstr.charCodeAt(n);
+    return new Blob([u8], { type: mime });
+  }
+
+  async function fileToScaledDataUrl(file, maxWidth=450){
+    return new Promise((resolve,reject)=>{
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = ()=>{
+        try{
+          const scale = maxWidth / img.width;
+          const w = maxWidth;
+          const h = img.height * scale;
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img,0,0,w,h);
+          const dataUrl = c.toDataURL('image/jpeg',0.9);
+          URL.revokeObjectURL(url);
+          resolve({ dataUrl, width:w, height:h });
+        } catch(e){
+          URL.revokeObjectURL(url);
+          reject(e);
+        }
+      };
+      img.onerror = ()=>{ URL.revokeObjectURL(url); reject("Bild konnte nicht geladen werden"); };
+      img.src = url;
+    });
+  }
+
+  /* SIGNATUR */
+  const sigCanvas = document.getElementById('sigCanvas');
+  let signaturePad = new SignaturePad(sigCanvas, { backgroundColor:'rgba(255,255,255,0)' });
+  document.getElementById('clearSigBtn').addEventListener('click', ()=>signaturePad.clear());
+
+  /* SCHLÜSSELVERZEICHNIS */
+  document.getElementById('addKeyBtn').addEventListener('click', ()=>{
+    const div = document.createElement('div');
+    div.className = 'roomForm';
+
+    div.innerHTML = `
+      <label>Raum / Zweck
+        <input class="keyRoom" type="text" placeholder="z.B. Haustür, Keller">
+      </label>
+      <label>Anzahl
+        <input class="keyCount" type="number" min="0" value="1">
+      </label>
+      <button class="small saveKeyBtn" type="button">Speichern</button>
+      <button class="small removeKeyBtn" type="button">Entfernen</button>
+    `;
+
+    div.querySelector('.saveKeyBtn').addEventListener('click', ()=>{
+      const room = div.querySelector('.keyRoom').value.trim();
+      const count = Number(div.querySelector('.keyCount').value);
+      if(!room){ alert("Bitte Raum/Zweck eingeben"); return; }
+      keys.push({ room, count });
+      renderKeys();
+      div.remove();
+    });
+
+    div.querySelector('.removeKeyBtn').addEventListener('click', ()=>div.remove());
+
+    document.getElementById('keyList').appendChild(div);
+  });
+
+  function renderKeys(){
+    const container = document.getElementById('keyList');
+    container.innerHTML = '';
+    if(keys.length === 0){
+      container.innerHTML = '<div class="muted">Keine Schlüssel erfasst.</div>';
+      return;
+    }
+    keys.forEach((k, idx)=>{
+      const d = document.createElement('div');
+      d.className = 'entry';
+      d.innerHTML = `
+        <div class="flex-row">
+          <strong>${escapeHtml(k.room)}</strong>
+          <span class="muted">(${k.count} Schlüssel)</span>
+          <button class="small right removeKeyEntryBtn" data-idx="${idx}" type="button">Entfernen</button>
+        </div>
+      `;
+      container.appendChild(d);
+    });
+
+    container.querySelectorAll('.removeKeyEntryBtn').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        keys.splice(Number(btn.dataset.idx),1);
+        renderKeys();
+      });
+    });
+  }
+
+  /* RÄUME */
+  document.getElementById('addRoomBtn').addEventListener('click', ()=>{
+    const div = document.createElement('div');
+    div.className = 'roomForm';
+
+    const optionsHtml = ROOM_OPTIONS.map(o=>`<option>${o}</option>`).join('');
+
+    div.innerHTML = `
+      <div class="flex-row">
+        <strong>Neuer Eintrag</strong>
+        <button class="small right saveEntryBtn" type="button">Speichern</button>
+      </div>
+
+      <label>Raum
+        <select class="roomSelect">${optionsHtml}</select>
+      </label>
+
+      <label>Zustand
+        <select class="statusSelect">
+          <option value="ok">OK</option>
+          <option value="mangel">Mangel</option>
+        </select>
+      </label>
+
+      <label>Notiz
+        <textarea class="noteInput" rows="3"></textarea>
+      </label>
+
+      <label>Bilder
+        <input class="photoInput" type="file" accept="image/*" capture="environment" multiple>
+      </label>
+
+      <div class="thumbRow photoPreview"></div>
+
+      <button class="small removeFormBtn" type="button">Formular entfernen</button>
+    `;
+
+    const photoInput = div.querySelector('.photoInput');
+    const preview = div.querySelector('.photoPreview');
+    let stagedPhotos = [];
+
+    photoInput.addEventListener('change', async e=>{
+      for(const f of e.target.files){
+        const { dataUrl, width, height } = await fileToScaledDataUrl(f, 450);
+        stagedPhotos.push({ name:f.name, dataUrl, width, height });
+
+        const img = document.createElement('img');
+        img.src = dataUrl;
+        img.className = 'thumb';
+        preview.appendChild(img);
+      }
+      photoInput.value = "";
+    });
+
+    div.querySelector('.removeFormBtn').addEventListener('click', ()=>div.remove());
+
+    div.querySelector('.saveEntryBtn').addEventListener('click', ()=>{
+      const room = div.querySelector('.roomSelect').value;
+      const status = div.querySelector('.statusSelect').value;
+      const note = div.querySelector('.noteInput').value;
+      const id = 'e_'+Date.now();
+      const createdAt = new Date().toISOString();
+
+      entries.push({ id, room, status, note, photos: stagedPhotos.slice(), createdAt });
+      renderEntries();
+      div.remove();
+    });
+
+    document.getElementById('roomFormsContainer').appendChild(div);
+  });
+
+  document.getElementById('clearAllBtn').addEventListener('click', ()=>{
+    entries.length = 0;
+    renderEntries();
+  });
+
+  function renderEntries(){
+    const c = document.getElementById('entriesContainer');
+    c.innerHTML = '';
+    if(entries.length === 0){
+      c.innerHTML = '<div class="muted">Keine Einträge gespeichert.</div>';
+      return;
+    }
+    entries.forEach((en, idx)=>{
+      const d = document.createElement('div');
+      d.className = 'entry';
+      d.innerHTML = `
+        <div class="flex-row">
+          <strong>${escapeHtml(en.room)}</strong>
+          <span class="muted">${new Date(en.createdAt).toLocaleString()}</span>
+          <button class="small right removeEntryBtn" data-idx="${idx}">Entfernen</button>
+        </div>
+        <div><strong>Zustand:</strong> ${escapeHtml(en.status)}</div>
+        <div><strong>Notiz:</strong> ${escapeHtml(en.note)}</div>
+      `;
+      const row = document.createElement('div');
+      row.className = 'thumbRow';
+      en.photos.forEach(p=>{
+        const img = document.createElement('img');
+        img.src = p.dataUrl;
+        img.className = 'thumb';
+        row.appendChild(img);
+      });
+      d.appendChild(row);
+      c.appendChild(d);
+    });
+
+    c.querySelectorAll('.removeEntryBtn').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        entries.splice(Number(btn.dataset.idx),1);
+        renderEntries();
+      });
+    });
+  }
+
+  /* MODEL */
+  function buildModel(){
+    return {
+      id: 'p_'+Date.now(),
+      createdAt: new Date().toISOString(),
+
+      meter: {
+        gas: document.getElementById('meterGas').value || null,
+        strom: document.getElementById('meterStrom').value || null,
+        wasser: document.getElementById('meterWasser').value || null
+      },
+
+      keys: keys.slice(),
+
+      entries: entries.map(en=>({
+        id: en.id,
+        room: en.room,
+        status: en.status,
+        note: en.note,
+        photoNames: en.photos.map(p=>p.name),
+        createdAt: en.createdAt
+      })),
+
+      signature: signaturePad && !signaturePad.isEmpty()
+        ? `signature_${Date.now()}.png`
+        : null
+    };
+  }
+
+  /* JSON EXPORT */
+  document.getElementById('downloadJsonBtn').addEventListener('click', ()=>{
+    const model = buildModel();
+    downloadBlob(new Blob([JSON.stringify(model,null,2)],{type:'application/json'}), `protocol_${model.id}.json`);
+
+    entries.forEach(en=>{
+      en.photos.forEach(p=>{
+        downloadBlob(dataURLToBlob(p.dataUrl), `photo_${model.id}_${en.id}_${p.name}`);
+      });
+    });
+
+    if(signaturePad && !signaturePad.isEmpty()){
+      downloadBlob(dataURLToBlob(signaturePad.toDataURL()), `signature_${model.id}.png`);
+    }
+  });
+
+  /* PDF EXPORT */
+  document.getElementById('downloadPdfBtn').addEventListener('click', ()=>{
+    const model = buildModel();
+    const { jsPDF } = window.jspdf;
+
+    const pdf = new jsPDF({
+      unit:'px',
+      format:[420,800]
+    });
+
+    const pageWidth = 420;
+    const pageHeight = 800;
+    const margin = 20;
+    let y = margin;
+
+    function ensureSpace(h){
+      if(y + h > pageHeight - margin){
+        pdf.addPage();
+        y = margin;
+      }
+    }
+
+    pdf.setFontSize(18);
+    pdf.text('Übergabeprotokoll', margin, y);
+    y += 28;
+
+    pdf.setFontSize(12);
+    pdf.text('Erstellt: ' + new Date(model.createdAt).toLocaleString(), margin, y);
+    y += 24;
+
+    /* ZÄHLER */
+    pdf.setFontSize(14);
+    pdf.text('Zählerstände:', margin, y);
+    y += 20;
+
+    pdf.setFontSize(12);
+    if(model.meter.gas){ pdf.text('Gas: ' + model.meter.gas + ' m³', margin, y); y += 18; }
+    if(model.meter.strom){ pdf.text('Strom: ' + model.meter.strom + ' kWh', margin, y); y += 18; }
+    if(model.meter.wasser){ pdf.text('Wasser: ' + model.meter.wasser + ' m³', margin, y); y += 18; }
+    y += 10;
+
+    /* SCHLÜSSEL */
+    pdf.setFontSize(14);
+    pdf.text('Schlüsselverzeichnis:', margin, y);
+    y += 20;
+
+    pdf.setFontSize(12);
+    if(model.keys.length === 0){
+      pdf.text('Keine Schlüssel erfasst.', margin, y);
+      y += 20;
+    } else {
+      model.keys.forEach(k=>{
+        ensureSpace(20);
+        pdf.text(`${k.room}: ${k.count} Schlüssel`, margin, y);
+        y += 
