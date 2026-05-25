@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Übergabeprotokoll</title>
+
+  <link rel="stylesheet" href="style.css">
+
+  <!-- Bibliotheken -->
+  <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+</head>
+
+<body>
+  <header>
+    <h1>Übergabeprotokoll</h1>
+    <div class="muted">iPhone‑optimiert • Kamera‑Capture • PDF ohne abgeschnittene Bilder</div>
+  </header>
+
+  <main>
+    <section id="left" class="card">
+
+      <h2>Allgemeine Daten</h2>
+
+      <h3>Zählerstände</h3>
+      <label>Gas (m³)
+        <input id="meterGas" type="number">
+      </label>
+
+      <label>Strom (kWh)
+        <input id="meterStrom" type="number">
+      </label>
+
+      <label>Wasser (m³)
+        <input id="meterWasser" type="number">
+      </label>
+
+      <hr>
+
+      <h3>Schlüsselverzeichnis</h3>
+      <div id="keyList"></div>
+      <button id="addKeyBtn" class="small" type="button">Schlüssel hinzufügen</button>
+
+      <hr>
+
+      <h2>Räume / Einträge</h2>
+
+      <div class="actions">
+        <button id="addRoomBtn" class="small" type="button">Raum hinzufügen</button>
+        <button id="clearAllBtn" class="small" type="button">Alle Einträge löschen</button>
+      </div>
+
+      <div id="roomFormsContainer"></div>
+
+      <h3>Gespeicherte Einträge</h3>
+      <div id="entriesContainer"></div>
+
+      <h3>Unterschrift</h3>
+      <canvas id="sigCanvas" width="760" height="140"></canvas>
+      <button id="clearSigBtn" class="small" type="button">Signatur löschen</button>
+
+      <div class="actions">
+        <button id="downloadPdfBtn" type="button">PDF erzeugen</button>
+        <button id="downloadJsonBtn" type="button">JSON erzeugen</button>
+      </div>
+
+    </section>
+
+    <aside id="right" class="card">
+      <h2>Status</h2>
+      <pre id="statusLog"></pre>
+    </aside>
+  </main>
+
+  <script src="signature.js"></script>
+  <script src="app.js"></script>
+  <script src="pdf.js"></script>
+</body>
+</html>
